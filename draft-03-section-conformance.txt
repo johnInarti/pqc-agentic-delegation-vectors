@@ -1,0 +1,129 @@
+Proposed text for draft-durga-pquip-pqc-agentic-delegation-03
+Contributed by John Edward Romo Sanchez (FractalAI / KPITAPP), Apache-2.0 / IETF Trust terms.
+The author is free to use, edit or drop any part of it.
+
+-----------------------------------------------------------------------
+
+X.  Conformance and Test Vectors
+
+X.1.  Conforming Verifiers
+
+   A conforming verifier takes as input the received octets of an
+   envelope (or of a receipt_ref header together with the octets served
+   by the configured witness), the reference verification time, the
+   relying party's trust bundle, and, when acting as a PEP, the active
+   policy, the reachable SessionGrants and the call being dispatched.
+   It returns exactly one verdict from Table X, evaluated in the order
+   of Section 5 rule 6.  It MUST NOT return VALID for any input on
+   which a check of Sections 4.2, 4.3, 4.4 or 5 fails.
+
+        +=========================+==========+
+        | Verdict                 | JSON-RPC |
+        +=========================+==========+
+        | VALID                   | 0        |
+        | MALFORMED               | -32091   |
+        | KID_MISMATCH            | -32092   |
+        | PQ_NONCE_REPLAYED       | -32093   |
+        | CALL_BINDING_MISMATCH   | -32094   |
+        | AUDIENCE_MISMATCH       | -32095   |
+        | POLICY_OR_GRANT_INVALID | -32096   |
+        | SIGNATURE_INVALID       | -32098   |
+        | EXPIRED                 | -32099   |
+        +=========================+==========+
+
+   The following requirements are implied by Section 5 but are stated
+   here because the conformance vectors show that common libraries
+   violate them by default:
+
+   1.  Duplicate member names MUST be detected while parsing, at any
+       depth.  Parsers that silently keep the last occurrence do not
+       conform.
+
+   2.  Base64url signatures MUST be decoded canonically: an Ed25519
+       value whose last character carries non-zero unused bits decodes,
+       under a lenient decoder, to the same 64 valid bytes, and MUST
+       nevertheless be rejected as MALFORMED.
+
+   3.  Integers are checked on the received number token: a token with
+       a fraction or exponent part, a negative value, or a value above
+       2^53 - 1 is MALFORMED.
+
+   4.  Signatures cover JCS(U), not the received octets.  An envelope
+       received with insignificant whitespace, another member order, or
+       JSON string escapes that decode to the same value is VALID if
+       its signatures verify over the JCS form.
+
+   5.  Verifiers MUST accept both hedged and deterministic ML-DSA-65
+       signatures.
+
+X.2.  Scope Containment
+
+   For Section 4.3 rule 2(e), a scope token whose last ":"-separated
+   component is a decimal integer without leading zeros is a numeric
+   limit named by the remainder of the token; every other token is a
+   capability.  A scope set A contains a scope set B if and only if:
+
+   *  every capability in B is an element of A, compared as an exact
+      octet string;
+
+   *  every numeric limit n:v in B has a numeric limit n:w in A with
+      v <= w; and
+
+   *  every numeric limit named in A is also named in B.
+
+   The last condition prevents a delegate from removing a limit (for
+   example mcp:max_rows:100) and so obtaining an unbounded capability
+   that a plain set-inclusion test would accept.
+
+X.3.  Test Vectors
+
+   [PQC-AGENTIC-VECTORS] publishes two machine-readable files and a
+   runner:
+
+   *  vectors.json: the 12 cases of Appendix A (SHA-256
+      977912058c05b6be...).
+
+   *  vectors-v2.json: 53 cases covering parsing and encoding, hedged
+      signatures, non-canonical input serialization, verification
+      order, SessionGrant chains, call binding and the receipt_ref
+      mode.  Each case states the section it tests and whether its
+      expected verdict follows from this document or from a reading
+      proposed for it.
+
+   *  conformance-run.mjs: feeds every case to an implementation under
+      test through a one-object stdin/stdout protocol and compares
+      verdicts and codes, so that the suite can run in an
+      implementation's continuous integration.
+
+   An implementation claiming conformance to this document SHOULD
+   report its result on every normative case of both files.
+
+-----------------------------------------------------------------------
+
+Editorial corrections to -02 found while building the suite:
+
+E1. Appendix A, first paragraph, and Section 8: the Python
+    implementation in [PQC-AGENTIC-VECTORS] uses the Python standard
+    library only and does not verify signatures.  Signatures are
+    verified by two implementations that share no code (JavaScript
+    @noble, Rust fips204 + ed25519-dalek), not three.
+
+E2. Appendix A.1: the ML-DSA-65 "last 48 chars" shows 47 characters;
+    the leading "p" is missing.
+
+E3. Table 1 (Section 5.1): the JCS-serialized sizes do not match the
+    Appendix A envelope.  pos-01 serializes to 5,181 bytes, not 5,204.
+    With the same fields, 0 digests gives 5,072 bytes (not 5,092) and
+    9 digests gives 5,566 bytes (not 5,652).  The first digest adds 54
+    bytes and each further digest 55 (52 characters plus quotes and a
+    comma).
+
+E4. Section 4.4: "verifies that SHA-256(UTF8(JCS(envelope))) equals
+    receipt_ref.sha256 before parsing" cannot be done literally.
+    Proposed: "verifies that the SHA-256 of the fetched octets equals
+    receipt_ref.sha256, parses them, and rejects them as MALFORMED
+    unless they are exactly the JCS serialization of the parsed
+    envelope."
+
+Open questions are listed in CONFORMANCE.md, section 3, of
+[PQC-AGENTIC-VECTORS].

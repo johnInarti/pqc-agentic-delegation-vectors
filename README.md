@@ -7,9 +7,14 @@ They were prepared for the cross-verification proposed by the draft's author on 
 Author: John Edward Romo Sanchez (FractalAI / KPITAPP): independent review and test vectors.
 License: Apache-2.0 (see `LICENSE`).
 
-**Status (2026-11-24):** -02 is not published yet; the latest revision is -01 (16 Nov 2026).
-The vectors follow the normative changes the author announced for -02 by email. They must
-be re-checked against the -02 text once it is out. Section numbers below refer to -01.
+**Status (2026-11-28):** -02 is published (26 Nov 2026). Its Appendix A is the 12 cases of
+`vectors.json` below, cited by SHA-256 `977912058c05b6be…`. That file is frozen.
+
+**New: conformance suite v2.** [`CONFORMANCE.md`](CONFORMANCE.md) turns Sections 4.1–4.4 and 5 of
+-02 into one ordered verification procedure. `vectors-v2.json` adds 53 cases: duplicate and legacy
+members, integer ranges, canonical base64url, hedged ML-DSA-65, non-canonical input, verification
+order, SessionGrant chains, call binding and receipt_ref. `conformance-run.mjs` runs both files
+against any implementation, so they can go into its CI. See [v2 below](#v2-conformance-suite).
 
 ## What the vectors encode
 
@@ -78,19 +83,43 @@ python3 verify.py vectors.json
 Expected result: `generate.mjs` reproduces `vectors.json` byte for byte (sha256 `977912058c05b6be…`), and
 both verifiers end with `ALL PASS`.
 
-## Open questions for the author (-01 is silent on these)
+## Open questions raised on -01: all six are resolved in -02
 
-1. **FIPS 204 context string.** Is ML-DSA-65 used with an empty ctx, or should the domain string
-   go into ctx rather than (or as well as) the message prefix? neg-11 shows the two readings do
-   not interoperate.
-2. **Hedged or deterministic ML-DSA.** Both verify the same way. Deterministic signing is only
-   needed to make vectors byte-reproducible. The spec could say verifiers MUST accept both.
-3. **kid text encoding.** The -01 example shows hex after `shake256:`; the -02 email says
-   base64url. These vectors use base64url.
-4. **Grant_i and H_i.** §3.1 item 2 defines `H_i = SHAKE256(JCS(Grant_i) || Sig_ML-DSA-65)`, but
-   Grant_i has no schema yet. These vectors treat the hop digests as opaque 32-byte values.
-5. **Error reporting.** §4 has a single code (-32098) for signature and epoch failures. Distinct
-   codes for MALFORMED, KID_MISMATCH, SIGNATURE_INVALID and EXPIRED would make vectors checkable
-   by outcome, not just pass/fail.
-6. **Clock window.** Is the 60 s skew applied on both sides (`iat − 60`, `exp + 60`)? pos-02 and
-   neg-06 assume it is.
+1. FIPS 204 ctx: empty; the domain string lives in the pre-image (§5 rule 2).
+2. Hedged or deterministic ML-DSA-65: both, and verifiers MUST accept both (§5 rule 2).
+3. kid encoding: base64url (§5 rule 3).
+4. Grant_i schema and H_i: §4.3.
+5. Distinct error codes: §5 rule 6.
+6. Clock window on both sides: §5 rule 5.
+
+## v2 conformance suite
+
+| file | what it is |
+|---|---|
+| `CONFORMANCE.md` | Case format, the ordered verification procedure, and open questions for -03 |
+| `vectors-v2.json` | 53 cases (46 normative, 7 marked `proposed` where -02 leaves the answer open) |
+| `generate-v2.mjs` | Generator (@noble, same versions as v1). Two runs give byte-identical output |
+| `conformance-rust/` | Independent reference verifier in Rust (fips204 0.4.6, ed25519-dalek 2.2.0, own JSON parser and JCS). It was written from the draft text and CONFORMANCE.md only, without reading the generator or the vectors |
+| `conformance-run.mjs` | Runner (Node 18+, no dependencies) for any implementation that reads one case `input` on stdin and prints `{"verdict","code"}` |
+| `draft-03-section-conformance.txt` | Proposed "Conformance and Test Vectors" section and editorial corrections for -03 |
+
+```bash
+npm install && node generate-v2.mjs                         # reproduces vectors-v2.json byte for byte
+(cd conformance-rust && cargo build --release)
+node conformance-run.mjs -- conformance-rust/target/release/pq-agentic-verify
+```
+
+Result: **65/65 cases match** (12 from vectors.json plus 53 from vectors-v2.json) between the
+JavaScript generator and the Rust verifier, which share no code. Sabotage check: one wrong
+expected verdict, one changed signature character and one changed grant byte each produce a
+mismatch. To run only the cases whose verdict follows from the -02 text, add `--normative-only`.
+
+### Corrections to -02 found while building the suite
+
+- The Python checker here uses the standard library only and does not verify signatures.
+  Signatures are verified by two implementations, not three (Appendix A, Section 8).
+- A.1: the ML-DSA-65 "last 48 chars" shows 47; the leading `p` is missing.
+- Table 1: pos-01 serializes to **5,181** bytes, not 5,204. With 0 digests it is 5,072 (not 5,092)
+  and with 9 digests 5,566 (not 5,652).
+- §4.4: the digest cannot be checked "before parsing" over `JCS(envelope)`. CONFORMANCE.md step 0
+  proposes text.
